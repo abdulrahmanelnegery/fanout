@@ -34,6 +34,23 @@ Payload on the wire, identical from Redis through to the browser:
 { "id": "1", "type": "created", "resource": "reservations/42", "at": "2026-09-02T12:00:00+00:00", "tenant_id": 1 }
 ```
 
+## Screenshots
+
+Recorded by the [end-to-end workflow](.github/workflows/e2e.yml) on the real
+stack (API, queue worker, Redis, ws server, demo page) with demo data.
+
+![Two tabs receiving the same three events over their own WebSockets](docs/screenshots/two-tabs.png)
+
+![API calls and a rejected WebSocket, recorded in CI](docs/screenshots/api.png)
+
+## Documentation
+
+| Document | What's in it |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | components diagram, each class and file, design patterns and why, data model, known limits |
+| [User stories](docs/USER_STORIES.md) | 5 stories with acceptance criteria, each mapped to its test |
+| [Flows](docs/FLOWS.md) | sequence diagrams for joining the feed and delivering an event, page connection states, shutdown |
+
 ## Stack
 
 PHP 8.4 / Laravel 11 / Pest / PHPStan (larastan) / Pint  ·  Node 20 / TypeScript / `ws` / `ioredis` / Vitest / ESLint  ·  Redis pub/sub  ·  MySQL 8  ·  Docker Compose  ·  GitHub Actions
@@ -41,8 +58,13 @@ PHP 8.4 / Laravel 11 / Pest / PHPStan (larastan) / Pint  ·  Node 20 / TypeScrip
 ## Run the demo
 
 ```bash
+cp .env.example .env   # then fill the five values, the file says how
 docker compose up --build
 ```
+
+`.env` is git-ignored. Compose refuses to start while a database or ws value is
+missing; `APP_KEY` has no such guard, so set it before the first run. No credential lives in
+`docker-compose.yml`: `api` and `queue-worker` load `.env` through `env_file`.
 
 Services that come up: `mysql`, `redis`, `api` (http://localhost:8000), a
 `queue-worker`, `ws` (ws://localhost:8080), and `web` (a static page on
@@ -88,8 +110,9 @@ tampered, or wrongly signed token is closed with WebSocket code `4001`.
 
 ```bash
 cd api
-cp .env.example .env && php artisan key:generate
 composer install
+cp .env.example .env && php artisan key:generate
+# then set WS_TOKEN_SECRET (openssl rand -hex 32) and DB_PASSWORD in .env
 composer test          # Pest, runs against sqlite :memory:
 vendor/bin/pint --test # style
 vendor/bin/phpstan analyse --memory-limit=1G  # level 6
@@ -115,6 +138,11 @@ Environment: `WS_PORT` (default 8080), `REDIS_URL` (default
 
 ## Tests
 
+CI runs three workflows on every pull request: **CI** (Pint, PHPStan level 6
+and Pest for `api/`; ESLint, `tsc` and Vitest for `ws/`; a render check of every
+Mermaid diagram), and **End to end** (the whole stack in two real browser tabs,
+including token rejection and HTML injection checks).
+
 - **api/** `BroadcastReservationEventTest` asserts the job publishes the exact
   JSON payload to the `reservation-events` channel
   (`Redis::shouldReceive('publish')->once()->with(...)`).
@@ -135,6 +163,15 @@ Environment: `WS_PORT` (default 8080), `REDIS_URL` (default
 ├── api/              Laravel 11 API + queued Redis publisher
 ├── ws/               Node 20 / TypeScript WebSocket fan-out server
 ├── web/              static demo page (index.html + inline module)
+├── docs/             architecture, user stories, flows, screenshots
+├── tools/screenshots end-to-end check that also draws the screenshots
 ├── docker-compose.yml
 └── .github/workflows/ci.yml
 ```
+
+## Known limits
+
+- Every authorized browser gets every tenant's events; the ws server does not
+  filter on `tenant_id` yet.
+- The two API endpoints have no authentication.
+- Redis pub/sub keeps no history, so a browser that was offline misses events.

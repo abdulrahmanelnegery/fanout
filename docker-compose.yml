@@ -1,16 +1,15 @@
 name: fanout
 
+# Non-secret settings shared by api and queue-worker. APP_KEY, WS_TOKEN_SECRET
+# and the database login come from .env (env_file below), never from this file.
 x-api-env: &api-env
   APP_ENV: local
   APP_DEBUG: "true"
-  APP_KEY: base64:6qEq3uOogM1BzuZEUzX3z4asDmjH42BP1LSisw//Y2Q=
   APP_URL: http://localhost:8000
   DB_CONNECTION: mysql
   DB_HOST: mysql
   DB_PORT: "3306"
   DB_DATABASE: realtime
-  DB_USERNAME: realtime
-  DB_PASSWORD: secret
   QUEUE_CONNECTION: redis
   CACHE_STORE: database
   SESSION_DRIVER: database
@@ -18,8 +17,6 @@ x-api-env: &api-env
   REDIS_HOST: redis
   REDIS_PORT: "6379"
   REDIS_PREFIX: ""
-  # Must be identical to the ws service secret below.
-  WS_TOKEN_SECRET: super-secret-demo-value-change-me
   WS_TOKEN_TTL: "60"
 
 services:
@@ -27,11 +24,11 @@ services:
     image: mysql:8.4
     environment:
       MYSQL_DATABASE: realtime
-      MYSQL_USER: realtime
-      MYSQL_PASSWORD: secret
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_USER: ${DB_USERNAME:?set DB_USERNAME in .env}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
       timeout: 5s
       retries: 15
@@ -46,6 +43,7 @@ services:
 
   api:
     build: ./api
+    env_file: .env
     environment: *api-env
     ports:
       - "8000:8000"
@@ -63,6 +61,7 @@ services:
 
   queue-worker:
     build: ./api
+    env_file: .env
     environment: *api-env
     depends_on:
       api:
@@ -81,7 +80,7 @@ services:
       WS_PORT: "8080"
       REDIS_URL: redis://redis:6379
       REDIS_CHANNEL: reservation-events
-      WS_TOKEN_SECRET: super-secret-demo-value-change-me
+      WS_TOKEN_SECRET: ${WS_TOKEN_SECRET:?set WS_TOKEN_SECRET in .env}
     ports:
       - "8080:8080"
     depends_on:
