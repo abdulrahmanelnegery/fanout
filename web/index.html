@@ -54,14 +54,19 @@
       statusEl.textContent = text;
     }
 
+    // Every field comes from the API, and the API accepts any string as
+    // `resource`, so build the row with textContent and never with innerHTML.
     function render(event) {
       const li = document.createElement('li');
-      const when = new Date(event.at);
-      li.innerHTML =
-        `<span class="type">${event.type}</span> ` +
-        `${event.resource} ` +
-        `<span>tenant ${event.tenant_id}</span> ` +
-        `<time datetime="${event.at}">${when.toLocaleTimeString()}</time>`;
+      const type = document.createElement('span');
+      type.className = 'type';
+      type.textContent = String(event.type);
+      const tenant = document.createElement('span');
+      tenant.textContent = `tenant ${event.tenant_id}`;
+      const time = document.createElement('time');
+      time.dateTime = String(event.at);
+      time.textContent = new Date(event.at).toLocaleTimeString();
+      li.append(type, ' ', String(event.resource), ' ', tenant, ' ', time);
       eventsEl.prepend(li);
     }
 

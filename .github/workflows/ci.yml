@@ -79,3 +79,21 @@ jobs:
       - run: npm run build
 
       - run: npm test
+
+  docs:
+    name: Diagrams render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Render every Mermaid diagram (fails on a broken one)
+        run: |
+          echo '{"args":["--no-sandbox"]}' > /tmp/puppeteer.json
+          for f in README.md docs/*.md; do
+            grep -q '```mermaid' "$f" || continue
+            echo "::group::$f"
+            npx -y @mermaid-js/mermaid-cli@11 -p /tmp/puppeteer.json -i "$f" -o "/tmp/rendered-$(basename "$f")"
+            echo "::endgroup::"
+          done

@@ -1,0 +1,103 @@
+name: End to end
+
+# Starts the real stack (API + queue worker + Redis + ws server + demo page),
+# drives two browser tabs through it, and redraws docs/screenshots/*.png.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, redis
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Throwaway secrets for this run
+        run: |
+          echo "WS_TOKEN_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: API on SQLite, queue on Redis
+        working-directory: api
+        run: |
+          composer install --no-interaction --no-progress --prefer-dist
+          touch database/demo.sqlite
+          {
+            echo "APP_ENV=local"
+            echo "APP_KEY="
+            echo "APP_URL=http://127.0.0.1:8000"
+            echo "DB_CONNECTION=sqlite"
+            echo "DB_DATABASE=$PWD/database/demo.sqlite"
+            echo "QUEUE_CONNECTION=redis"
+            echo "CACHE_STORE=array"
+            echo "SESSION_DRIVER=array"
+            echo "REDIS_CLIENT=phpredis"
+            echo "REDIS_HOST=127.0.0.1"
+            echo "REDIS_PREFIX="
+            echo "WS_TOKEN_SECRET=$WS_TOKEN_SECRET"
+            echo "WS_TOKEN_TTL=60"
+          } > .env
+          php artisan key:generate --force
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/api.log 2>&1 &
+          php artisan queue:work --tries=3 > /tmp/worker.log 2>&1 &
+
+      - name: ws server
+        working-directory: ws
+        run: |
+          npm ci
+          npm run build
+          WS_PORT=8080 REDIS_URL=redis://127.0.0.1:6379 node dist/index.js > /tmp/ws.log 2>&1 &
+
+      - name: Demo page
+        run: python3 -m http.server 3000 --bind 127.0.0.1 --directory web > /tmp/web.log 2>&1 &
+
+      - name: Wait for the stack
+        run: |
+          for url in http://127.0.0.1:8000/up http://127.0.0.1:3000/; do
+            for i in $(seq 1 30); do curl -sf "$url" > /dev/null && break; sleep 1; done
+          done
+
+      - name: Run the end-to-end checks and draw the screenshots
+        run: |
+          (cd tools/screenshots && npm install --no-save --no-package-lock playwright@1.49 ws@8)
+          (cd tools/screenshots && npx playwright install --with-deps chromium)
+          node tools/screenshots/run.mjs
+
+      - name: Service logs
+        if: always()
+        run: tail -n 40 /tmp/api.log /tmp/worker.log /tmp/ws.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: docs/screenshots/*.png
+
+      - name: Print the images (base64) so they can be checked from the log
+        run: |
+          for f in docs/screenshots/*.png; do
+            echo "=====BEGIN $f $(sha256sum "$f" | cut -c1-64)"
+            base64 -w 76 "$f"
+            echo "=====END $f"
+          done
