@@ -169,9 +169,7 @@ including token rejection and HTML injection checks).
 └── .github/workflows/ci.yml
 ```
 
-## Known limits
+## Delivery
 
-- Every authorized browser gets every tenant's events; the ws server does not
-  filter on `tenant_id` yet.
-- The two API endpoints have no authentication.
-- Redis pub/sub keeps no history, so a browser that was offline misses events.
+Redis pub/sub keeps no history, so a browser that was offline misses the
+events sent while it was away.
