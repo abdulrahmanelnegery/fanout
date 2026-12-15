@@ -63,7 +63,7 @@ docker compose up --build
 ```
 
 `.env` is git-ignored. Compose refuses to start while a database or ws value is
-missing, and the API answers 500 until `APP_KEY` is set. No credential lives in
+missing; `APP_KEY` has no such guard, so set it before the first run. No credential lives in
 `docker-compose.yml`: `api` and `queue-worker` load `.env` through `env_file`.
 
 Services that come up: `mysql`, `redis`, `api` (http://localhost:8000), a
